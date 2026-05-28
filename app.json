@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "会议Todo",
+    "slug": "meeting-todo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "meeting-todo",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "需要使用麦克风来录制会议音频"
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#ffffff"
+      },
+      "permissions": [
+        "RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
