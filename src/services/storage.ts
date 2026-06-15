@@ -3,6 +3,14 @@ import { Todo, Meeting } from '../types';
 
 const TODOS_KEY = '@meeting_todo/todos';
 const MEETINGS_KEY = '@meeting_todo/meetings';
+const KEYS_KEY = '@meeting_todo/api_keys';
+
+export interface ApiKeys {
+  xfAppId: string;
+  xfApiKey: string;
+  xfApiSecret: string;
+  deepseekKey: string;
+}
 
 export async function loadTodos(): Promise<Todo[]> {
   const raw = await AsyncStorage.getItem(TODOS_KEY);
@@ -22,11 +30,13 @@ export async function saveMeetings(meetings: Meeting[]): Promise<void> {
   await AsyncStorage.setItem(MEETINGS_KEY, JSON.stringify(meetings));
 }
 
-export async function getApiKeys(): Promise<{ whisperKey: string; deepseekKey: string }> {
-  const raw = await AsyncStorage.getItem('@meeting_todo/api_keys');
-  return raw ? JSON.parse(raw) : { whisperKey: '', deepseekKey: '' };
+export async function getApiKeys(): Promise<ApiKeys> {
+  const raw = await AsyncStorage.getItem(KEYS_KEY);
+  return raw
+    ? JSON.parse(raw)
+    : { xfAppId: '', xfApiKey: '', xfApiSecret: '', deepseekKey: '' };
 }
 
-export async function saveApiKeys(keys: { whisperKey: string; deepseekKey: string }): Promise<void> {
-  await AsyncStorage.setItem('@meeting_todo/api_keys', JSON.stringify(keys));
+export async function saveApiKeys(keys: ApiKeys): Promise<void> {
+  await AsyncStorage.setItem(KEYS_KEY, JSON.stringify(keys));
 }

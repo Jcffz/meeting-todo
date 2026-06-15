@@ -1,37 +1,55 @@
 import { useState, useRef, useEffect } from 'react';
-import {
-  View,
-  Text,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-} from 'react-native';
-import { useRouter } from 'expo-router';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
-import * as FileSystem from 'expo-file-system';
 import { Waveform } from '../src/components/Waveform';
 import { useMeetingStore } from '../src/store/meetingStore';
-import { useTodoStore } from '../src/store/todoStore';
-import { transcribeAudio } from '../src/services/stt';
-import { generateMeetingResult } from '../src/services/llm';
+import { transcribeMeeting } from '../src/services/lfasr';
+import { generateMeetingResult, segmentsToText } from '../src/services/llm';
 import { formatDuration } from '../src/utils/format';
+import { colors, radius, shadow, spacing } from '../src/theme';
 
-export default function RecordScreen() {
+const RECORDING_OPTIONS: Audio.RecordingOptions = {
+  android: {
+    extension: '.wav',
+    outputFormat: Audio.AndroidOutputFormat.DEFAULT,
+    audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    bitRate: 256000,
+  },
+  ios: {
+    extension: '.wav',
+    outputFormat: Audio.IOSOutputFormat.LINEARPCM,
+    audioQuality: Audio.IOSAudioQuality.MAX,
+    sampleRate: 16000,
+    numberOfChannels: 1,
+    bitRate: 256000,
+    linearPCMBitDepth: 16,
+    linearPCMIsBigEndian: false,
+    linearPCMIsFloat: false,
+  },
+  web: { mimeType: 'audio/wav', bitsPerSecond: 256000 },
+};
+
+export default function MeetingRecordScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ resumeDur?: string }>();
   const meetingStore = useMeetingStore();
-  const todoStore = useTodoStore();
 
-  const [status, setStatus] = useState<'idle' | 'recording' | 'processing'>('idle');
-  const [elapsed, setElapsed] = useState(0);
+  const [status, setStatus] = useState<'recording' | 'processing'>('recording');
+  const [elapsed, setElapsed] = useState(Number(params.resumeDur) || 0);
   const [processingMsg, setProcessingMsg] = useState('');
   const recording = useRef<Audio.Recording | null>(null);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // 进入即开始录音（下滑转会议后无缝继续）
   useEffect(() => {
+    startRecording();
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      recording.current?.stopAndUnloadAsync().catch(() => {});
     };
   }, []);
 
@@ -40,84 +58,63 @@ export default function RecordScreen() {
       const perm = await Audio.requestPermissionsAsync();
       if (!perm.granted) {
         Alert.alert('权限不足', '请在设置中允许麦克风权限');
+        router.back();
         return;
       }
-
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-      });
-
+      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
       const rec = new Audio.Recording();
-      await rec.prepareToRecordAsync(
-        Audio.RecordingOptionsPresets.HIGH_QUALITY,
-      );
+      await rec.prepareToRecordAsync(RECORDING_OPTIONS);
       await rec.startAsync();
       recording.current = rec;
-      setStatus('recording');
-      setElapsed(0);
-
-      timerRef.current = setInterval(() => {
-        setElapsed((e) => e + 1);
-      }, 1000);
+      timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
     } catch (err: any) {
       Alert.alert('录音失败', err.message);
+      router.back();
     }
   };
 
   const stopRecording = async () => {
     if (!recording.current) return;
+    if (timerRef.current) clearInterval(timerRef.current);
 
     try {
-      if (timerRef.current) clearInterval(timerRef.current);
-
       await recording.current.stopAndUnloadAsync();
       const uri = recording.current.getURI();
+      const totalDur = elapsed;
       recording.current = null;
-
       if (!uri) {
         Alert.alert('错误', '无法获取录音文件');
-        setStatus('idle');
+        router.back();
         return;
       }
 
       setStatus('processing');
 
-      // Step 1: STT
-      setProcessingMsg('正在转写语音...');
-      let transcription = '';
+      // 长语音整体转写（含讲话人 + 时间）
+      setProcessingMsg('正在转写会议（含讲话人区分，可能需要数分钟）...');
+      let segments = [] as Awaited<ReturnType<typeof transcribeMeeting>>;
       try {
-        transcription = await transcribeAudio(uri);
+        segments = await transcribeMeeting(uri, totalDur);
       } catch (err: any) {
-        // If STT fails, allow manual input
-        if (err.message?.includes('API Key')) {
-          throw err;
-        }
-        Alert.alert(
-          '语音转写失败',
-          `转写失败: ${err.message}\n\n将继续保存会议并允许手动输入内容`,
-        );
+        Alert.alert('转写失败', `${err.message}\n\n会议仍会保存，可稍后在详情页处理`);
       }
 
-      // Step 2: LLM summary + todo extraction
+      const fullText = segments.length ? segmentsToText(segments) : '';
+
+      // 纪要 + 待办提取
       let summary = '';
       let extractedTodos: { title: string; description: string; priority: string }[] = [];
-
-      if (transcription.trim()) {
+      if (fullText.trim()) {
         setProcessingMsg('正在生成会议纪要...');
         try {
-          const result = await generateMeetingResult(transcription);
+          const result = await generateMeetingResult(fullText);
           summary = result.summary;
           extractedTodos = result.todos;
         } catch (err: any) {
-          if (err.message?.includes('API Key')) {
-            throw err;
-          }
           Alert.alert('AI 处理失败', err.message);
         }
       }
 
-      // Step 3: Save meeting
       setProcessingMsg('正在保存...');
       const meeting = await meetingStore.add({
         title: `会议 - ${new Date().toLocaleString('zh-CN', {
@@ -127,95 +124,53 @@ export default function RecordScreen() {
           minute: '2-digit',
         })}`,
         audioUri: uri,
-        transcription,
+        transcription: fullText,
+        segments,
         summary,
         extractedTodos: extractedTodos as any,
-        duration: elapsed,
+        duration: totalDur,
       });
 
-      // Step 4: Navigate to result
       router.replace(`/meeting/${meeting.id}`);
     } catch (err: any) {
       Alert.alert('处理失败', err.message);
-      setStatus('idle');
+      router.back();
     }
-  };
-
-  const handleCancel = () => {
-    if (status === 'recording' && recording.current) {
-      recording.current.stopAndUnloadAsync().catch(() => {});
-      recording.current = null;
-    }
-    router.back();
   };
 
   return (
     <View style={styles.container}>
-      {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={handleCancel} style={styles.closeBtn}>
-          <Ionicons name="close" size={28} color="#333" />
-        </TouchableOpacity>
         <Text style={styles.headerTitle}>
-          {status === 'idle' && '新会议'}
-          {status === 'recording' && '录制中'}
-          {status === 'processing' && '处理中'}
+          {status === 'recording' ? '会议录音中' : '处理中'}
         </Text>
-        <View style={{ width: 40 }} />
       </View>
 
-      {/* Content */}
       <View style={styles.content}>
-        {status === 'recording' && (
+        {status === 'recording' ? (
           <>
             <Text style={styles.timer}>{formatDuration(elapsed)}</Text>
-            <Waveform active={true} />
-            <View style={styles.recDot}>
-              <View style={styles.pulsingDot} />
+            <Waveform active />
+            <View style={styles.badge}>
+              <Ionicons name="people" size={16} color={colors.meeting} />
+              <Text style={styles.badgeText}>讲话人区分已开启</Text>
             </View>
           </>
-        )}
-
-        {status === 'idle' && (
+        ) : (
           <>
-            <View style={styles.idleIcon}>
-              <Ionicons name="mic-outline" size={64} color="#4A90D9" />
-            </View>
-            <Text style={styles.idleText}>
-              点击下方按钮开始会议录音{'\n'}结束后自动生成会议纪要和待办事项
-            </Text>
-          </>
-        )}
-
-        {status === 'processing' && (
-          <>
-            <ActivityIndicator size="large" color="#4A90D9" />
+            <ActivityIndicator size="large" color={colors.primary} />
             <Text style={styles.processingText}>{processingMsg}</Text>
           </>
         )}
       </View>
 
-      {/* Bottom */}
       <View style={styles.bottom}>
-        {status === 'idle' && (
-          <TouchableOpacity style={styles.recordBtn} onPress={startRecording} activeOpacity={0.8}>
-            <Ionicons name="mic" size={32} color="#fff" />
-            <Text style={styles.recordBtnText}>开始录音</Text>
+        {status === 'recording' ? (
+          <TouchableOpacity style={styles.stopBtn} onPress={stopRecording} activeOpacity={0.85}>
+            <Ionicons name="stop" size={28} color="#fff" />
+            <Text style={styles.stopText}>结束会议</Text>
           </TouchableOpacity>
-        )}
-
-        {status === 'recording' && (
-          <TouchableOpacity
-            style={[styles.recordBtn, styles.stopBtn]}
-            onPress={stopRecording}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="stop" size={32} color="#fff" />
-            <Text style={styles.recordBtnText}>结束会议</Text>
-          </TouchableOpacity>
-        )}
-
-        {status === 'processing' && (
+        ) : (
           <Text style={styles.waitText}>请稍候，正在处理音频...</Text>
         )}
       </View>
@@ -224,77 +179,34 @@ export default function RecordScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  header: {
+  container: { flex: 1, backgroundColor: colors.card },
+  header: { paddingTop: 56, paddingBottom: spacing.md, alignItems: 'center' },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
+  content: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, paddingHorizontal: spacing.xl },
+  timer: { fontSize: 64, fontWeight: '200', color: colors.meeting, fontVariant: ['tabular-nums'] },
+  badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 56,
-    paddingBottom: 16,
+    gap: 6,
+    backgroundColor: colors.meeting + '15',
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
   },
-  closeBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#f5f5f5',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: { fontSize: 17, fontWeight: '700' },
-  content: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 24,
-    paddingHorizontal: 32,
-  },
-  timer: { fontSize: 64, fontWeight: '300', color: '#E74C3C', fontVariant: ['tabular-nums'] },
-  recDot: { alignItems: 'center', marginTop: -8 },
-  pulsingDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: '#E74C3C',
-    opacity: 0.8,
-  },
-  idleIcon: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#f0f4ff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  idleText: {
-    fontSize: 15,
-    color: '#888',
-    textAlign: 'center',
-    lineHeight: 24,
-  },
-  processingText: { fontSize: 16, color: '#555', marginTop: 8 },
-  bottom: {
-    paddingHorizontal: 24,
-    paddingBottom: 48,
-    alignItems: 'center',
-  },
-  recordBtn: {
+  badgeText: { fontSize: 13, color: colors.meeting, fontWeight: '600' },
+  processingText: { fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 24 },
+  bottom: { paddingHorizontal: spacing.lg, paddingBottom: 48, alignItems: 'center' },
+  stopBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
-    backgroundColor: '#E74C3C',
+    gap: spacing.sm,
+    backgroundColor: colors.cancel,
     paddingVertical: 18,
-    paddingHorizontal: 32,
-    borderRadius: 20,
+    borderRadius: radius.lg,
     width: '100%',
-    elevation: 4,
-    shadowColor: '#E74C3C',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
+    ...shadow.float,
   },
-  stopBtn: { backgroundColor: '#1a1a1a' },
-  recordBtnText: { color: '#fff', fontSize: 18, fontWeight: '700' },
-  waitText: { fontSize: 15, color: '#999' },
+  stopText: { color: '#fff', fontSize: 18, fontWeight: '700' },
+  waitText: { fontSize: 15, color: colors.textSecondary },
 });

@@ -8,25 +8,33 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getApiKeys, saveApiKeys } from '../../src/services/storage';
 
 export default function SettingsScreen() {
-  const [whisperKey, setWhisperKey] = useState('');
+  const [xfAppId, setXfAppId] = useState('');
+  const [xfApiKey, setXfApiKey] = useState('');
+  const [xfApiSecret, setXfApiSecret] = useState('');
   const [deepseekKey, setDeepseekKey] = useState('');
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    getApiKeys().then((keys: { whisperKey: string; deepseekKey: string }) => {
-      setWhisperKey(keys.whisperKey);
-      setDeepseekKey(keys.deepseekKey);
+    getApiKeys().then((keys) => {
+      setXfAppId(keys.xfAppId || '');
+      setXfApiKey(keys.xfApiKey || '');
+      setXfApiSecret(keys.xfApiSecret || '');
+      setDeepseekKey(keys.deepseekKey || '');
     });
   }, []);
 
   const handleSave = async () => {
-    await saveApiKeys({ whisperKey: whisperKey.trim(), deepseekKey: deepseekKey.trim() });
+    await saveApiKeys({
+      xfAppId: xfAppId.trim(),
+      xfApiKey: xfApiKey.trim(),
+      xfApiSecret: xfApiSecret.trim(),
+      deepseekKey: deepseekKey.trim(),
+    });
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   };
@@ -39,25 +47,57 @@ export default function SettingsScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Ionicons name="key-outline" size={20} color="#4A90D9" />
-            <Text style={styles.cardTitle}>API 密钥配置</Text>
+            <Ionicons name="mic-outline" size={20} color="#4A90D9" />
+            <Text style={styles.cardTitle}>讯飞语音识别</Text>
           </View>
           <Text style={styles.cardDesc}>
-            需要配置以下 API 密钥才能使用语音转写和 AI 会议纪要功能。密钥仅存储在本地。
+            在讯飞开放平台 (xfyun.cn) 创建应用，获取 AppID、APIKey 和 APISecret。
+            新用户可免费领取 50 万次调用额度。
           </Text>
 
           <View style={styles.field}>
-            <Text style={styles.label}>OpenAI Whisper API Key</Text>
+            <Text style={styles.label}>AppID</Text>
             <TextInput
               style={styles.input}
-              placeholder="sk-..."
+              placeholder="例如: 5fxxxxxx"
               placeholderTextColor="#bbb"
-              value={whisperKey}
-              onChangeText={setWhisperKey}
+              value={xfAppId}
+              onChangeText={setXfAppId}
+              autoCapitalize="none"
+            />
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.label}>APIKey</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="32 位字符串"
+              placeholderTextColor="#bbb"
+              value={xfApiKey}
+              onChangeText={setXfApiKey}
               secureTextEntry
               autoCapitalize="none"
             />
-            <Text style={styles.hint}>用于将会议录音转换为文字</Text>
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.label}>APISecret</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="32 位字符串"
+              placeholderTextColor="#bbb"
+              value={xfApiSecret}
+              onChangeText={setXfApiSecret}
+              secureTextEntry
+              autoCapitalize="none"
+            />
+          </View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Ionicons name="sparkles-outline" size={20} color="#4A90D9" />
+            <Text style={styles.cardTitle}>DeepSeek AI 纪要</Text>
           </View>
 
           <View style={styles.field}>
@@ -93,18 +133,18 @@ export default function SettingsScreen() {
             <Text style={styles.cardTitle}>使用说明</Text>
           </View>
           <Text style={styles.helpText}>
-            1. 点击首页「开始会议」开始录音{'\n'}
-            2. 录音结束后自动调用 Whisper 转写{'\n'}
-            3. DeepSeek AI 自动生成会议纪要{'\n'}
-            4. AI 提取的待办事项可一键导入
+            1. 主页按住按钮说话，松手即把语音转成待办{'\n'}
+            2. 按住后上滑取消，下滑进入会议长录音{'\n'}
+            3. 会议录音整体转写（区分讲话人与时间）{'\n'}
+            4. 会议详情可导出 Word，并一键导入待办
           </Text>
 
           <View style={styles.divider} />
 
           <Text style={styles.helpTitle}>免费额度</Text>
           <Text style={styles.helpText}>
-            · Whisper: $5 免费额度（新用户）{'\n'}
-            · DeepSeek V4 Flash: ¥1/百万输入token
+            · 讯飞语音听写: 新用户 50 万次 + 每日 500 次{'\n'}
+            · DeepSeek: ¥1/百万输入 token
           </Text>
         </View>
       </ScrollView>

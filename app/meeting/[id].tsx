@@ -6,27 +6,33 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useMeetingStore } from '../../src/store/meetingStore';
 import { useTodoStore } from '../../src/store/todoStore';
-import { Meeting, ExtractedTodo } from '../../src/types';
+import { exportMeetingToWord } from '../../src/services/export';
 import { formatDate, formatDuration } from '../../src/utils/format';
+import { colors, radius, shadow, spacing, priorityColor, priorityLabel } from '../../src/theme';
+
+function fmtSegTime(ms: number): string {
+  const total = Math.floor(ms / 1000);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
 
 export default function MeetingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const meetings = useMeetingStore((s) => s.meetings);
-  const meetingStore = useMeetingStore();
   const { addMany } = useTodoStore();
 
   const meeting = meetings.find((m) => m.id === id);
   const [selectedTodos, setSelectedTodos] = useState<Set<number>>(new Set());
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
-    // Select all todos by default
     if (meeting?.extractedTodos.length) {
       setSelectedTodos(new Set(meeting.extractedTodos.map((_, i) => i)));
     }
@@ -35,7 +41,7 @@ export default function MeetingDetailScreen() {
   if (!meeting) {
     return (
       <View style={styles.center}>
-        <Text style={{ color: '#999' }}>会议不存在</Text>
+        <Text style={{ color: colors.textSecondary }}>会议不存在</Text>
       </View>
     );
   }
@@ -58,53 +64,82 @@ export default function MeetingDetailScreen() {
         description: t.description,
         priority: t.priority as 'high' | 'medium' | 'low',
         completed: false,
-        source: meeting.id,
+        source: 'meeting',
       })),
     );
     setImporting(false);
     router.back();
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      await exportMeetingToWord(meeting);
+    } catch (err: any) {
+      Alert.alert('导出失败', err.message || '无法导出 Word');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Header info */}
       <Text style={styles.title}>{meeting.title}</Text>
       <View style={styles.metaRow}>
         <View style={styles.metaItem}>
-          <Ionicons name="time-outline" size={14} color="#999" />
+          <Ionicons name="time-outline" size={14} color={colors.textSecondary} />
           <Text style={styles.metaText}>{formatDuration(meeting.duration)}</Text>
         </View>
         <View style={styles.metaItem}>
-          <Ionicons name="calendar-outline" size={14} color="#999" />
+          <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
           <Text style={styles.metaText}>{formatDate(meeting.createdAt)}</Text>
         </View>
       </View>
 
-      {/* Transcription */}
-      {meeting.transcription ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>语音转写</Text>
-          <Text style={styles.bodyText}>{meeting.transcription}</Text>
-        </View>
-      ) : null}
+      {/* 导出 Word */}
+      <TouchableOpacity style={styles.exportBtn} onPress={handleExport} disabled={exporting}>
+        {exporting ? (
+          <ActivityIndicator size="small" color={colors.primary} />
+        ) : (
+          <>
+            <Ionicons name="document-text-outline" size={18} color={colors.primary} />
+            <Text style={styles.exportText}>导出为 Word</Text>
+          </>
+        )}
+      </TouchableOpacity>
 
-      {/* Summary */}
+      {/* 会议纪要 */}
       {meeting.summary ? (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>会议纪要</Text>
           <Text style={styles.bodyText}>{meeting.summary}</Text>
         </View>
+      ) : null}
+
+      {/* 转写记录（含讲话人 + 时间） */}
+      {meeting.segments?.length ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>会议记录</Text>
+          {meeting.segments.map((seg, i) => (
+            <View key={i} style={styles.segment}>
+              <View style={styles.segHeader}>
+                <Text style={styles.segSpeaker}>{seg.speaker}</Text>
+                <Text style={styles.segTime}>
+                  {fmtSegTime(seg.startMs)} - {fmtSegTime(seg.endMs)}
+                </Text>
+              </View>
+              <Text style={styles.segText}>{seg.text}</Text>
+            </View>
+          ))}
+        </View>
       ) : meeting.transcription ? (
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>会议纪要</Text>
-          <View style={styles.pendingBox}>
-            <ActivityIndicator size="small" color="#F39C12" />
-            <Text style={styles.pendingText}>会议纪要生成中...</Text>
-          </View>
+          <Text style={styles.sectionTitle}>会议记录</Text>
+          <Text style={styles.bodyText}>{meeting.transcription}</Text>
         </View>
       ) : null}
 
-      {/* Extracted Todos */}
+      {/* 提取的待办 */}
       {meeting.extractedTodos.length > 0 && (
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>
@@ -116,63 +151,25 @@ export default function MeetingDetailScreen() {
               style={[styles.todoRow, selectedTodos.has(i) && styles.todoRowSelected]}
               onPress={() => toggleTodo(i)}
             >
-              <View
-                style={[
-                  styles.checkCircle,
-                  selectedTodos.has(i) && styles.checkCircleSelected,
-                ]}
-              >
-                {selectedTodos.has(i) && (
-                  <Ionicons name="checkmark" size={14} color="#fff" />
-                )}
+              <View style={[styles.checkCircle, selectedTodos.has(i) && styles.checkCircleSelected]}>
+                {selectedTodos.has(i) && <Ionicons name="checkmark" size={14} color="#fff" />}
               </View>
               <View style={{ flex: 1 }}>
-                <Text
-                  style={[
-                    styles.todoTitle,
-                    !selectedTodos.has(i) && styles.todoTitleDimmed,
-                  ]}
-                >
+                <Text style={[styles.todoTitle, !selectedTodos.has(i) && styles.todoTitleDimmed]}>
                   {todo.title}
                 </Text>
-                {todo.description ? (
-                  <Text style={styles.todoDesc}>{todo.description}</Text>
-                ) : null}
+                {todo.description ? <Text style={styles.todoDesc}>{todo.description}</Text> : null}
               </View>
-              <View
-                style={[
-                  styles.priorityBadge,
-                  {
-                    backgroundColor:
-                      todo.priority === 'high'
-                        ? '#FDE8E8'
-                        : todo.priority === 'medium'
-                          ? '#FEF3E2'
-                          : '#E8F5E9',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.priorityText,
-                    {
-                      color:
-                        todo.priority === 'high'
-                          ? '#E74C3C'
-                          : todo.priority === 'medium'
-                            ? '#F39C12'
-                            : '#27AE60',
-                    },
-                  ]}
-                >
-                  {todo.priority === 'high' ? '高' : todo.priority === 'medium' ? '中' : '低'}
+              <View style={[styles.priorityBadge, { backgroundColor: priorityColor[todo.priority] + '20' }]}>
+                <Text style={[styles.priorityText, { color: priorityColor[todo.priority] }]}>
+                  {priorityLabel[todo.priority]}
                 </Text>
               </View>
             </TouchableOpacity>
           ))}
 
           <TouchableOpacity
-            style={[styles.importBtn, importing && styles.importBtnDisabled]}
+            style={[styles.importBtn, (importing || selectedTodos.size === 0) && styles.importBtnDisabled]}
             onPress={handleImport}
             disabled={importing || selectedTodos.size === 0}
           >
@@ -181,22 +178,19 @@ export default function MeetingDetailScreen() {
             ) : (
               <>
                 <Ionicons name="download-outline" size={20} color="#fff" />
-                <Text style={styles.importText}>
-                  导入 {selectedTodos.size} 项到待办列表
-                </Text>
+                <Text style={styles.importText}>导入 {selectedTodos.size} 项到待办</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
       )}
 
-      {/* No results yet */}
       {!meeting.transcription && !meeting.summary && meeting.extractedTodos.length === 0 && (
         <View style={styles.section}>
           <View style={styles.emptyResult}>
-            <Ionicons name="alert-circle-outline" size={48} color="#ddd" />
+            <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
             <Text style={styles.emptyResultText}>
-              该会议尚未生成纪要和待办事项{'\n'}可能是音频尚未处理完成
+              该会议尚未生成内容{'\n'}可能是转写未完成或失败
             </Text>
           </View>
         </View>
@@ -206,63 +200,62 @@ export default function MeetingDetailScreen() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  container: { flex: 1, backgroundColor: '#f5f6fa' },
-  content: { padding: 20, paddingBottom: 40, gap: 20 },
-  title: { fontSize: 22, fontWeight: '700', color: '#1a1a1a' },
-  metaRow: { flexDirection: 'row', gap: 16, marginTop: -12 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
+  container: { flex: 1, backgroundColor: colors.bg },
+  content: { padding: spacing.lg, paddingBottom: 40, gap: spacing.md },
+  title: { fontSize: 22, fontWeight: '700', color: colors.text },
+  metaRow: { flexDirection: 'row', gap: spacing.md, marginTop: -spacing.sm },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  metaText: { fontSize: 13, color: '#999' },
-  section: {
-    backgroundColor: '#fff',
-    borderRadius: 14,
-    padding: 18,
-    gap: 12,
-  },
-  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a' },
-  bodyText: { fontSize: 15, color: '#444', lineHeight: 24 },
-  pendingBox: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  pendingText: { fontSize: 14, color: '#F39C12' },
-  todoRow: {
+  metaText: { fontSize: 13, color: colors.textSecondary },
+  exportBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 4,
-    borderRadius: 8,
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.card,
+    borderWidth: 1.5,
+    borderColor: colors.primary,
+    borderRadius: radius.md,
+    paddingVertical: 12,
   },
-  todoRowSelected: { backgroundColor: '#f8fafe' },
+  exportText: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+  section: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.md, ...shadow.card },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
+  bodyText: { fontSize: 15, color: colors.text, lineHeight: 24 },
+  segment: { gap: 4 },
+  segHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  segSpeaker: { fontSize: 14, fontWeight: '700', color: colors.meeting },
+  segTime: { fontSize: 12, color: colors.textTertiary },
+  segText: { fontSize: 15, color: colors.text, lineHeight: 22 },
+  todoRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 8, paddingHorizontal: 4, borderRadius: radius.sm },
+  todoRowSelected: { backgroundColor: colors.bg },
   checkCircle: {
     width: 24,
     height: 24,
     borderRadius: 12,
     borderWidth: 2,
-    borderColor: '#d0d0d0',
+    borderColor: colors.textTertiary,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkCircleSelected: { backgroundColor: '#4A90D9', borderColor: '#4A90D9' },
-  todoTitle: { fontSize: 15, fontWeight: '600', color: '#1a1a1a' },
-  todoTitleDimmed: { color: '#ccc', textDecorationLine: 'line-through' },
-  todoDesc: { fontSize: 13, color: '#888', marginTop: 2 },
-  priorityBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
+  checkCircleSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  todoTitle: { fontSize: 15, fontWeight: '600', color: colors.text },
+  todoTitleDimmed: { color: colors.textTertiary, textDecorationLine: 'line-through' },
+  todoDesc: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  priorityBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.sm },
   priorityText: { fontSize: 11, fontWeight: '700' },
   importBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#4A90D9',
-    borderRadius: 12,
+    gap: spacing.sm,
+    backgroundColor: colors.primary,
+    borderRadius: radius.md,
     paddingVertical: 14,
     marginTop: 4,
   },
-  importBtnDisabled: { backgroundColor: '#b0cef0' },
+  importBtnDisabled: { opacity: 0.5 },
   importText: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  emptyResult: { alignItems: 'center', paddingVertical: 32, gap: 12 },
-  emptyResultText: { fontSize: 14, color: '#999', textAlign: 'center', lineHeight: 20 },
+  emptyResult: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.md },
+  emptyResultText: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
 });

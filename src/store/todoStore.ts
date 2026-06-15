@@ -9,6 +9,7 @@ interface TodoStore {
   load: () => Promise<void>;
   add: (todo: Omit<Todo, 'id' | 'createdAt'>) => Promise<void>;
   addMany: (todos: Omit<Todo, 'id' | 'createdAt'>[]) => Promise<void>;
+  update: (id: string, patch: Partial<Omit<Todo, 'id' | 'createdAt'>>) => Promise<void>;
   toggle: (id: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   setFilter: (filter: FilterTab) => void;
@@ -45,6 +46,14 @@ export const useTodoStore = create<TodoStore>((set, get) => ({
       createdAt: new Date().toISOString(),
     }));
     const todos = [...newTodos, ...get().todos];
+    set({ todos });
+    await saveTodos(todos);
+  },
+
+  update: async (id, patch) => {
+    const todos = get().todos.map((t) =>
+      t.id === id ? { ...t, ...patch } : t,
+    );
     set({ todos });
     await saveTodos(todos);
   },

@@ -53,7 +53,7 @@ export default function MeetingsScreen() {
           <View style={styles.empty}>
             <Ionicons name="mic-outline" size={64} color="#ddd" />
             <Text style={styles.emptyText}>
-              还没有会议记录{'\n'}点击首页「开始会议」录制第一场
+              还没有会议记录{'\n'}在首页按住说话按钮下滑即可开始会议录音
             </Text>
           </View>
         }

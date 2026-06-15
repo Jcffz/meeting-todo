@@ -2,7 +2,7 @@
   "expo": {
     "name": "会议Todo",
     "slug": "meeting-todo",
-    "version": "1.0.0",
+    "version": "1.0.20615",
     "orientation": "portrait",
     "scheme": "meeting-todo",
     "userInterfaceStyle": "automatic",
@@ -38,6 +38,12 @@
         "projectId": "9ffbe213-832e-4603-bc89-b907243cf43e"
       }
     },
-    "owner": "zjan"
+    "owner": "zjan",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/9ffbe213-832e-4603-bc89-b907243cf43e"
+    }
   }
 }

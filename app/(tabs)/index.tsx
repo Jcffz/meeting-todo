@@ -6,13 +6,22 @@ import {
   TouchableOpacity,
   StyleSheet,
   ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTodoStore } from '../../src/store/todoStore';
 import { TodoItem } from '../../src/components/TodoItem';
+import {
+  PressToTalkButton,
+  ReleaseAction,
+} from '../../src/components/PressToTalkButton';
+import { VoiceTodoSheet, Priority } from '../../src/components/VoiceTodoSheet';
 import { TodoForm } from '../../src/components/TodoForm';
 import { FilterTab } from '../../src/types';
+import { transcribeAudio } from '../../src/services/stt';
+import { voiceToTodo } from '../../src/services/llm';
+import { colors, radius, spacing } from '../../src/theme';
 
 const FILTERS: { key: FilterTab; label: string }[] = [
   { key: 'all', label: '全部' },
@@ -20,9 +29,28 @@ const FILTERS: { key: FilterTab; label: string }[] = [
   { key: 'completed', label: '已完成' },
 ];
 
+interface DraftState {
+  visible: boolean;
+  loading: boolean;
+  loadingMsg: string;
+  title: string;
+  description: string;
+  priority: Priority;
+}
+
+const EMPTY_DRAFT: DraftState = {
+  visible: false,
+  loading: false,
+  loadingMsg: '',
+  title: '',
+  description: '',
+  priority: 'medium',
+};
+
 export default function TodoListScreen() {
   const router = useRouter();
-  const { todos, filter, initialized, load, setFilter } = useTodoStore();
+  const { todos, filter, initialized, load, add, setFilter } = useTodoStore();
+  const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [formVisible, setFormVisible] = useState(false);
 
   useEffect(() => {
@@ -40,33 +68,92 @@ export default function TodoListScreen() {
     }
   }, [todos, filter]);
 
+  // 按住说话松手后的分发
+  const handleResult = async (
+    action: ReleaseAction,
+    audioUri: string | null,
+    durationSec: number,
+  ) => {
+    if (action === 'cancel') return;
+
+    if (action === 'meeting') {
+      // 下滑转会议：带上已录音频进入会议录音页
+      router.push({
+        pathname: '/record',
+        params: { resumeUri: audioUri || '', resumeDur: String(durationSec) },
+      });
+      return;
+    }
+
+    // send：短语音 → 转写 → AI 整理 → 勾叉确认
+    if (!audioUri) return;
+    setDraft({ ...EMPTY_DRAFT, visible: true, loading: true, loadingMsg: '正在转写语音...' });
+    try {
+      const text = await transcribeAudio(audioUri);
+      if (!text.trim()) {
+        setDraft((d) => ({ ...d, visible: false }));
+        Alert.alert('未识别到内容', '没听清，再说一次试试');
+        return;
+      }
+      setDraft((d) => ({ ...d, loadingMsg: '正在整理...' }));
+      let title = text;
+      let description = '';
+      let priority: Priority = 'medium';
+      try {
+        const todo = await voiceToTodo(text);
+        title = todo.title || text;
+        description = todo.description || '';
+        priority = todo.priority || 'medium';
+      } catch {
+        // AI 整理失败则直接用原始转写文本，仍可手动编辑确认
+      }
+      setDraft({ visible: true, loading: false, loadingMsg: '', title, description, priority });
+    } catch (err: any) {
+      setDraft((d) => ({ ...d, visible: false }));
+      Alert.alert('转写失败', err.message || '语音识别出错');
+    }
+  };
+
+  const confirmDraft = async (title: string, description: string, priority: Priority) => {
+    await add({ title, description, priority, completed: false, source: 'voice' });
+    setDraft(EMPTY_DRAFT);
+  };
+
   if (!initialized) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#4A90D9" />
+        <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
   }
 
   return (
     <View style={styles.container}>
-      <View style={styles.filterRow}>
-        {FILTERS.map((f) => (
+      {/* 顶部标题 + 筛选 */}
+      <View style={styles.header}>
+        <View style={styles.titleRow}>
+          <Text style={styles.pageTitle}>待办</Text>
           <TouchableOpacity
-            key={f.key}
-            style={[styles.filterBtn, filter === f.key && styles.filterBtnActive]}
-            onPress={() => setFilter(f.key)}
+            style={styles.addBtn}
+            onPress={() => setFormVisible(true)}
+            activeOpacity={0.7}
           >
-            <Text
-              style={[
-                styles.filterText,
-                filter === f.key && styles.filterTextActive,
-              ]}
-            >
-              {f.label}
-            </Text>
+            <Ionicons name="add" size={26} color="#fff" />
           </TouchableOpacity>
-        ))}
+        </View>
+        <View style={styles.filterRow}>
+          {FILTERS.map((f) => (
+            <TouchableOpacity
+              key={f.key}
+              style={[styles.filterBtn, filter === f.key && styles.filterBtnActive]}
+              onPress={() => setFilter(f.key)}
+            >
+              <Text style={[styles.filterText, filter === f.key && styles.filterTextActive]}>
+                {f.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
 
       <FlatList
@@ -74,12 +161,13 @@ export default function TodoListScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         renderItem={({ item }) => <TodoItem todo={item} />}
+        showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="checkbox-outline" size={64} color="#ddd" />
+            <Ionicons name="mic-outline" size={56} color={colors.textTertiary} />
             <Text style={styles.emptyText}>
               {filter === 'all'
-                ? '还没有待办事项\n点击下方按钮开始'
+                ? '按住下方按钮说话\n说完即成待办'
                 : filter === 'active'
                   ? '没有进行中的任务'
                   : '没有已完成的任务'}
@@ -88,24 +176,24 @@ export default function TodoListScreen() {
         }
       />
 
-      <View style={styles.fabRow}>
-        <TouchableOpacity
-          style={styles.fab}
-          onPress={() => router.push('/record')}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="mic" size={22} color="#fff" />
-          <Text style={styles.fabText}>开始会议</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.fab, styles.fabSecondary]}
-          onPress={() => setFormVisible(true)}
-          activeOpacity={0.8}
-        >
-          <Ionicons name="add" size={22} color="#4A90D9" />
-          <Text style={[styles.fabText, styles.fabTextSecondary]}>手动添加</Text>
-        </TouchableOpacity>
+      {/* 中央偏下：按住说话 */}
+      <View style={styles.talkZone} pointerEvents="box-none">
+        <PressToTalkButton
+          onResult={handleResult}
+          onError={(msg) => Alert.alert('提示', msg)}
+        />
       </View>
+
+      <VoiceTodoSheet
+        visible={draft.visible}
+        loading={draft.loading}
+        loadingMsg={draft.loadingMsg}
+        title={draft.title}
+        description={draft.description}
+        priority={draft.priority}
+        onCancel={() => setDraft(EMPTY_DRAFT)}
+        onConfirm={confirmDraft}
+      />
 
       <TodoForm visible={formVisible} onClose={() => setFormVisible(false)} />
     </View>
@@ -113,55 +201,52 @@ export default function TodoListScreen() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  container: { flex: 1, backgroundColor: '#f5f6fa' },
-  filterRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: '#fff',
-    gap: 8,
+  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.bg },
+  container: { flex: 1, backgroundColor: colors.bg },
+  header: {
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.sm,
+    backgroundColor: colors.bg,
   },
-  filterBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: '#f0f0f0',
-  },
-  filterBtnActive: { backgroundColor: '#4A90D9' },
-  filterText: { fontSize: 14, color: '#666' },
-  filterTextActive: { color: '#fff', fontWeight: '600' },
-  list: { padding: 16, paddingBottom: 120, gap: 8 },
-  empty: { alignItems: 'center', paddingTop: 100 },
-  emptyText: { marginTop: 16, fontSize: 16, color: '#999', textAlign: 'center', lineHeight: 24 },
-  fabRow: {
-    position: 'absolute',
-    bottom: 24,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    gap: 12,
-  },
-  fab: {
-    flex: 1,
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  pageTitle: { fontSize: 32, fontWeight: '800', color: colors.text },
+  addBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    backgroundColor: '#4A90D9',
-    paddingVertical: 16,
-    borderRadius: 16,
-    elevation: 4,
-    shadowColor: '#4A90D9',
-    shadowOffset: { width: 0, height: 4 },
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.3,
-    shadowRadius: 8,
+    shadowRadius: 4,
+    elevation: 3,
   },
-  fabSecondary: {
-    backgroundColor: '#fff',
-    borderWidth: 1.5,
-    borderColor: '#4A90D9',
+  filterRow: { flexDirection: 'row', gap: spacing.sm },
+  filterBtn: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: 6,
+    borderRadius: radius.pill,
+    backgroundColor: colors.card,
   },
-  fabText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  fabTextSecondary: { color: '#4A90D9' },
+  filterBtnActive: { backgroundColor: colors.primary },
+  filterText: { fontSize: 14, color: colors.textSecondary },
+  filterTextActive: { color: '#fff', fontWeight: '600' },
+  list: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: 180, gap: spacing.sm },
+  empty: { alignItems: 'center', paddingTop: 120, gap: spacing.md },
+  emptyText: { fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 24 },
+  talkZone: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 48,
+    alignItems: 'center',
+  },
 });
