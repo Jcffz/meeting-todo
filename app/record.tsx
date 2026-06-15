@@ -10,27 +10,25 @@ import { generateMeetingResult, segmentsToText } from '../src/services/llm';
 import { formatDuration } from '../src/utils/format';
 import { colors, radius, shadow, spacing } from '../src/theme';
 
+// 统一录 m4a/AAC：Android 上 expo-av 录不出真 WAV/PCM，而讯飞 LFASR 接受 m4a。
 const RECORDING_OPTIONS: Audio.RecordingOptions = {
   android: {
-    extension: '.wav',
-    outputFormat: Audio.AndroidOutputFormat.DEFAULT,
-    audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
+    extension: '.m4a',
+    outputFormat: Audio.AndroidOutputFormat.MPEG_4,
+    audioEncoder: Audio.AndroidAudioEncoder.AAC,
     sampleRate: 16000,
     numberOfChannels: 1,
     bitRate: 256000,
   },
   ios: {
-    extension: '.wav',
-    outputFormat: Audio.IOSOutputFormat.LINEARPCM,
+    extension: '.m4a',
+    outputFormat: Audio.IOSOutputFormat.MPEG4AAC,
     audioQuality: Audio.IOSAudioQuality.MAX,
     sampleRate: 16000,
     numberOfChannels: 1,
     bitRate: 256000,
-    linearPCMBitDepth: 16,
-    linearPCMIsBigEndian: false,
-    linearPCMIsFloat: false,
   },
-  web: { mimeType: 'audio/wav', bitsPerSecond: 256000 },
+  web: { mimeType: 'audio/mp4', bitsPerSecond: 256000 },
 };
 
 export default function MeetingRecordScreen() {

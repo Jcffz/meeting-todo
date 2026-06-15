@@ -89,7 +89,7 @@ export default function TodoListScreen() {
     if (!audioUri) return;
     setDraft({ ...EMPTY_DRAFT, visible: true, loading: true, loadingMsg: '正在转写语音...' });
     try {
-      const text = await transcribeAudio(audioUri);
+      const text = await transcribeAudio(audioUri, durationSec);
       if (!text.trim()) {
         setDraft((d) => ({ ...d, visible: false }));
         Alert.alert('未识别到内容', '没听清，再说一次试试');

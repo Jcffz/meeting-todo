@@ -33,17 +33,18 @@ function qs(params: Record<string, string | number>): string {
     .join('&');
 }
 
-/** 上传音频，返回 orderId */
+/** 上传音频，返回 orderId。roleType=1 开启讲话人分离，=0 关闭。 */
 async function upload(
   appId: string,
   secretKey: string,
   audioUri: string,
   durationSec: number,
+  roleType: 0 | 1 = 1,
 ): Promise<string> {
   const info = await FileSystem.getInfoAsync(audioUri);
   if (!info.exists) throw new Error('录音文件不存在');
   const fileSize = (info as any).size ?? 0;
-  const fileName = audioUri.split('/').pop() || 'meeting.wav';
+  const fileName = audioUri.split('/').pop() || 'audio.m4a';
 
   const { ts, signa } = buildAuth(appId, secretKey);
   const params = {
@@ -53,7 +54,7 @@ async function upload(
     fileSize,
     fileName,
     duration: Math.max(1, Math.round(durationSec)),
-    roleType: 1, // 开启角色分离（讲话人区分）
+    roleType, // 1=开启角色分离（讲话人区分）；0=短语音不分离
   };
 
   const audioBase64 = await FileSystem.readAsStringAsync(audioUri, {
@@ -152,7 +153,7 @@ function mergeSameSpeaker(segs: TranscriptSegment[]): TranscriptSegment[] {
   return out;
 }
 
-/** 会议长录音整体转写入口 */
+/** 会议长录音整体转写入口（开启讲话人区分） */
 export async function transcribeMeeting(
   audioUri: string,
   durationSec: number,
@@ -161,6 +162,24 @@ export async function transcribeMeeting(
   if (!xfAppId || !xfApiSecret) {
     throw new Error('请先在设置页配置讯飞凭证（会议转写需 AppID 与 APISecret）');
   }
-  const orderId = await upload(xfAppId, xfApiSecret, audioUri, durationSec);
+  const orderId = await upload(xfAppId, xfApiSecret, audioUri, durationSec, 1);
   return getResult(xfAppId, xfApiSecret, orderId);
+}
+
+/**
+ * 短语音转写入口（不分讲话人）——「按住说话 → 转 Todo」用。
+ * Android 上 expo-av 录不出 IAT 要的原始 PCM，所以短语音同样走 LFASR，
+ * 接受 m4a，把分句拼成整段纯文本返回。
+ */
+export async function transcribeShort(
+  audioUri: string,
+  durationSec: number,
+): Promise<string> {
+  const { xfAppId, xfApiSecret } = await getApiKeys();
+  if (!xfAppId || !xfApiSecret) {
+    throw new Error('请先在设置页配置讯飞凭证（AppID 与 APISecret）');
+  }
+  const orderId = await upload(xfAppId, xfApiSecret, audioUri, durationSec, 0);
+  const segments = await getResult(xfAppId, xfApiSecret, orderId);
+  return segments.map((s) => s.text).join('').trim();
 }
