@@ -9,6 +9,7 @@ export interface ApiKeys {
   xfAppId: string;
   xfApiKey: string;
   xfApiSecret: string;
+  xfLfasrSecret: string; // 语音转写(LFASR) 专用 SecretKey，与语音听写的 APISecret 不同
   deepseekKey: string;
 }
 
@@ -34,7 +35,7 @@ export async function getApiKeys(): Promise<ApiKeys> {
   const raw = await AsyncStorage.getItem(KEYS_KEY);
   return raw
     ? JSON.parse(raw)
-    : { xfAppId: '', xfApiKey: '', xfApiSecret: '', deepseekKey: '' };
+    : { xfAppId: '', xfApiKey: '', xfApiSecret: '', xfLfasrSecret: '', deepseekKey: '' };
 }
 
 export async function saveApiKeys(keys: ApiKeys): Promise<void> {

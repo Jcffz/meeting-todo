@@ -18,6 +18,13 @@ import { TranscriptSegment } from '../types';
 
 const LFASR_HOST = 'https://raasr.xfyun.cn/v2/api';
 
+/** 脱敏展示密钥：露出长度与首尾各 3 位，中间打码，便于核对而不泄露全量 */
+function mask(s: string): string {
+  if (!s) return '(空)';
+  if (s.length <= 6) return `len=${s.length}`;
+  return `len=${s.length} ${s.slice(0, 3)}…${s.slice(-3)}`;
+}
+
 function buildAuth(appId: string, secretKey: string) {
   const ts = Math.floor(Date.now() / 1000).toString();
   const md5 = CryptoJS.MD5(appId + ts).toString(); // 32 位小写
@@ -69,7 +76,9 @@ async function upload(
   });
   const json = await res.json();
   if (json.code !== '000000') {
-    throw new Error(`LFASR 上传失败 (${json.code}): ${json.descInfo || ''}`);
+    // 把实际用到的凭证摘要带出来，便于排查（只露头尾，不泄全量）
+    const dbg = `appId=${appId} secret=${mask(secretKey)}`;
+    throw new Error(`LFASR 上传失败 (${json.code}): ${json.descInfo || ''}｜${dbg}`);
   }
   return json.content.orderId;
 }
@@ -96,7 +105,13 @@ async function getResult(
       return parseOrderResult(json.content.orderResult);
     }
     if (status === -1) {
-      throw new Error('LFASR 转写失败');
+      // 多为空录音/静音/时长过短导致。带上讯飞返回的失败原因便于区分。
+      const reason = json.content.orderInfo.failType ?? '';
+      throw new Error(
+        `LFASR 转写失败（可能是没录到声音或录音太短，请按住按钮说一句完整的话再松手）${
+          reason ? `［failType=${reason}］` : ''
+        }`,
+      );
     }
     // 处理中，等待后重试
     await new Promise((r) => setTimeout(r, 3000));
@@ -158,12 +173,14 @@ export async function transcribeMeeting(
   audioUri: string,
   durationSec: number,
 ): Promise<TranscriptSegment[]> {
-  const { xfAppId, xfApiSecret } = await getApiKeys();
-  if (!xfAppId || !xfApiSecret) {
-    throw new Error('请先在设置页配置讯飞凭证（会议转写需 AppID 与 APISecret）');
+  const { xfAppId, xfLfasrSecret, xfApiSecret } = await getApiKeys();
+  // 优先用语音转写专用 SecretKey；老用户没填则回退到 APISecret
+  const secret = xfLfasrSecret || xfApiSecret;
+  if (!xfAppId || !secret) {
+    throw new Error('请先在设置页配置讯飞凭证（会议转写需 AppID 与 语音转写 SecretKey）');
   }
-  const orderId = await upload(xfAppId, xfApiSecret, audioUri, durationSec, 1);
-  return getResult(xfAppId, xfApiSecret, orderId);
+  const orderId = await upload(xfAppId, secret, audioUri, durationSec, 1);
+  return getResult(xfAppId, secret, orderId);
 }
 
 /**
@@ -175,11 +192,12 @@ export async function transcribeShort(
   audioUri: string,
   durationSec: number,
 ): Promise<string> {
-  const { xfAppId, xfApiSecret } = await getApiKeys();
-  if (!xfAppId || !xfApiSecret) {
-    throw new Error('请先在设置页配置讯飞凭证（AppID 与 APISecret）');
+  const { xfAppId, xfLfasrSecret, xfApiSecret } = await getApiKeys();
+  const secret = xfLfasrSecret || xfApiSecret;
+  if (!xfAppId || !secret) {
+    throw new Error('请先在设置页配置讯飞凭证（AppID 与 语音转写 SecretKey）');
   }
-  const orderId = await upload(xfAppId, xfApiSecret, audioUri, durationSec, 0);
-  const segments = await getResult(xfAppId, xfApiSecret, orderId);
+  const orderId = await upload(xfAppId, secret, audioUri, durationSec, 0);
+  const segments = await getResult(xfAppId, secret, orderId);
   return segments.map((s) => s.text).join('').trim();
 }

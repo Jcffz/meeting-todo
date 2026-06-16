@@ -133,13 +133,6 @@ export default function TodoListScreen() {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <Text style={styles.pageTitle}>待办</Text>
-          <TouchableOpacity
-            style={styles.addBtn}
-            onPress={() => setFormVisible(true)}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="add" size={26} color="#fff" />
-          </TouchableOpacity>
         </View>
         <View style={styles.filterRow}>
           {FILTERS.map((f) => (
@@ -167,7 +160,7 @@ export default function TodoListScreen() {
             <Ionicons name="mic-outline" size={56} color={colors.textTertiary} />
             <Text style={styles.emptyText}>
               {filter === 'all'
-                ? '按住下方按钮说话\n说完即成待办'
+                ? '点击下方按钮添加待办\n长按说话，说完即成待办'
                 : filter === 'active'
                   ? '没有进行中的任务'
                   : '没有已完成的任务'}
@@ -181,6 +174,7 @@ export default function TodoListScreen() {
         <PressToTalkButton
           onResult={handleResult}
           onError={(msg) => Alert.alert('提示', msg)}
+          onAddPress={() => setFormVisible(true)}
         />
       </View>
 
@@ -216,19 +210,6 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   pageTitle: { fontSize: 32, fontWeight: '800', color: colors.text },
-  addBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: colors.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 3,
-  },
   filterRow: { flexDirection: 'row', gap: spacing.sm },
   filterBtn: {
     paddingHorizontal: spacing.md,

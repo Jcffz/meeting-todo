@@ -12,10 +12,57 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { getApiKeys, saveApiKeys } from '../../src/services/storage';
 
+/** 带「小眼睛」明文/密文切换的密钥输入框 */
+function SecretInput({
+  label,
+  placeholder,
+  value,
+  onChangeText,
+  hint,
+}: {
+  label: string;
+  placeholder: string;
+  value: string;
+  onChangeText: (t: string) => void;
+  hint?: string;
+}) {
+  const [show, setShow] = useState(false);
+  return (
+    <View style={styles.field}>
+      <Text style={styles.label}>{label}</Text>
+      <View style={styles.inputRow}>
+        <TextInput
+          style={styles.inputFlex}
+          placeholder={placeholder}
+          placeholderTextColor="#bbb"
+          value={value}
+          onChangeText={onChangeText}
+          secureTextEntry={!show}
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <TouchableOpacity
+          style={styles.eyeBtn}
+          onPress={() => setShow((s) => !s)}
+          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+        >
+          <Ionicons
+            name={show ? 'eye-off-outline' : 'eye-outline'}
+            size={20}
+            color="#999"
+          />
+        </TouchableOpacity>
+      </View>
+      {hint ? <Text style={styles.hint}>{hint}</Text> : null}
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   const [xfAppId, setXfAppId] = useState('');
   const [xfApiKey, setXfApiKey] = useState('');
   const [xfApiSecret, setXfApiSecret] = useState('');
+  const [xfLfasrSecret, setXfLfasrSecret] = useState('');
   const [deepseekKey, setDeepseekKey] = useState('');
   const [saved, setSaved] = useState(false);
 
@@ -24,6 +71,7 @@ export default function SettingsScreen() {
       setXfAppId(keys.xfAppId || '');
       setXfApiKey(keys.xfApiKey || '');
       setXfApiSecret(keys.xfApiSecret || '');
+      setXfLfasrSecret(keys.xfLfasrSecret || '');
       setDeepseekKey(keys.deepseekKey || '');
     });
   }, []);
@@ -33,6 +81,7 @@ export default function SettingsScreen() {
       xfAppId: xfAppId.trim(),
       xfApiKey: xfApiKey.trim(),
       xfApiSecret: xfApiSecret.trim(),
+      xfLfasrSecret: xfLfasrSecret.trim(),
       deepseekKey: deepseekKey.trim(),
     });
     setSaved(true);
@@ -64,34 +113,31 @@ export default function SettingsScreen() {
               value={xfAppId}
               onChangeText={setXfAppId}
               autoCapitalize="none"
+              autoCorrect={false}
             />
           </View>
 
-          <View style={styles.field}>
-            <Text style={styles.label}>APIKey</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="32 位字符串"
-              placeholderTextColor="#bbb"
-              value={xfApiKey}
-              onChangeText={setXfApiKey}
-              secureTextEntry
-              autoCapitalize="none"
-            />
-          </View>
+          <SecretInput
+            label="APIKey"
+            placeholder="32 位字符串"
+            value={xfApiKey}
+            onChangeText={setXfApiKey}
+          />
 
-          <View style={styles.field}>
-            <Text style={styles.label}>APISecret</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="32 位字符串"
-              placeholderTextColor="#bbb"
-              value={xfApiSecret}
-              onChangeText={setXfApiSecret}
-              secureTextEntry
-              autoCapitalize="none"
-            />
-          </View>
+          <SecretInput
+            label="APISecret"
+            placeholder="32 位字符串"
+            value={xfApiSecret}
+            onChangeText={setXfApiSecret}
+          />
+
+          <SecretInput
+            label="语音转写 SecretKey"
+            placeholder="语音转写(LFASR) 页面的 SecretKey"
+            value={xfLfasrSecret}
+            onChangeText={setXfLfasrSecret}
+            hint="录音转写用这个。在「语音转写」服务页获取，和上面的 APISecret 不是同一个。"
+          />
         </View>
 
         <View style={styles.card}>
@@ -100,19 +146,13 @@ export default function SettingsScreen() {
             <Text style={styles.cardTitle}>DeepSeek AI 纪要</Text>
           </View>
 
-          <View style={styles.field}>
-            <Text style={styles.label}>DeepSeek API Key</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="sk-..."
-              placeholderTextColor="#bbb"
-              value={deepseekKey}
-              onChangeText={setDeepseekKey}
-              secureTextEntry
-              autoCapitalize="none"
-            />
-            <Text style={styles.hint}>用于生成会议纪要和提取待办事项</Text>
-          </View>
+          <SecretInput
+            label="DeepSeek API Key"
+            placeholder="sk-..."
+            value={deepseekKey}
+            onChangeText={setDeepseekKey}
+            hint="用于生成会议纪要和提取待办事项"
+          />
 
           <TouchableOpacity
             style={[styles.saveBtn, saved && styles.saveBtnDone]}
@@ -174,6 +214,24 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#1a1a1a',
     backgroundColor: '#fafafa',
+  },
+  inputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#e5e5e5',
+    borderRadius: 10,
+    backgroundColor: '#fafafa',
+  },
+  inputFlex: {
+    flex: 1,
+    padding: 12,
+    fontSize: 15,
+    color: '#1a1a1a',
+  },
+  eyeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
   hint: { fontSize: 12, color: '#aaa' },
   saveBtn: {
