@@ -17,7 +17,8 @@ const { width: SCREEN_W } = Dimensions.get('window');
 // 手势阈值：相对按下点的位移（向上为负）
 const CANCEL_THRESHOLD = -120; // 上滑超过则取消
 const MEETING_THRESHOLD = 80; // 下滑超过则转会议长录音
-const LONG_PRESS_MS = 1000; // 长按超过 1 秒才进入录音；短按则视为「添加待办」
+const LONG_PRESS_MS = 300; // 长按超过 300ms 才进入录音；短按则视为「添加待办」。
+                           // 300ms 是「点」与「按」的甜点位：足够区分误触，又几乎即时进录音。
 
 export type ReleaseAction = 'send' | 'cancel' | 'meeting';
 
@@ -58,6 +59,8 @@ export function PressToTalkButton({ onResult, onError, onAddPress }: Props) {
   const hintRef = useRef<Hint>('idle');
   const [hint, setHint] = useState<Hint>('idle');
   const scale = useRef(new Animated.Value(1)).current;
+  // 呼吸动画：idle 时按钮以约 5 秒周期微微起伏，像在"呼吸"，引导目光自然落上去
+  const breath = useRef(new Animated.Value(1)).current;
 
   // 长按计时器：按下后 LONG_PRESS_MS 内未松手才真正开始录音
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -79,9 +82,17 @@ export function PressToTalkButton({ onResult, onError, onAddPress }: Props) {
   };
 
   useEffect(() => {
+    // 呼吸动画：idle 时按钮以约 5s 周期微微起伏，引导目光自然落上去
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(breath, { toValue: 1.04, duration: 2500, useNativeDriver: true }),
+        Animated.timing(breath, { toValue: 1, duration: 2500, useNativeDriver: true }),
+      ]),
+    );
+    loop.start();
     return () => {
+      loop.stop();
       clearLongPressTimer();
-      // 卸载时确保录音停止
       recording.current?.stopAndUnloadAsync().catch(() => {});
     };
   }, []);
@@ -226,7 +237,7 @@ export function PressToTalkButton({ onResult, onError, onAddPress }: Props) {
       {/* 录音时的浮层提示（按住计时阶段不显示） */}
       {isRecording && <FloatingHint hint={hint} />}
 
-      <Animated.View style={[styles.btnWrap, { transform: [{ scale }] }]}>
+      <Animated.View style={[styles.btnWrap, { transform: [{ scale: Animated.multiply(scale, breath) }] }]}>
         <View
           style={[
             styles.btn,
@@ -247,7 +258,7 @@ export function PressToTalkButton({ onResult, onError, onAddPress }: Props) {
                     : 'add'
             }
             size={isRecording ? 30 : 34}
-            color="#fff"
+            color={colors.onPrimary}
           />
         </View>
       </Animated.View>
@@ -278,7 +289,7 @@ function FloatingHint({ hint }: { hint: Hint }) {
   return (
     <View style={styles.hintCard} pointerEvents="none">
       <View style={[styles.hintBubble, { backgroundColor: bg }]}>
-        <Ionicons name={icon} size={20} color="#fff" />
+        <Ionicons name={icon} size={20} color={colors.onPrimary} />
         <Text style={styles.hintText}>{text}</Text>
       </View>
     </View>
@@ -287,7 +298,14 @@ function FloatingHint({ hint }: { hint: Hint }) {
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center' },
-  btnWrap: { ...shadow.float },
+  btnWrap: {
+    // 比普通 float 更柔的光晕：模糊半径更大、不透明度更低，制造"呼吸感"光晕
+    shadowColor: colors.primary,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
   btn: {
     width: 72,
     height: 72,
@@ -320,5 +338,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     ...shadow.float,
   },
-  hintText: { color: '#fff', fontSize: 15, fontWeight: '600' },
+  hintText: { color: colors.onPrimary, fontSize: 15, fontWeight: '600' },
 });

@@ -1,9 +1,10 @@
 // iOS 风格设计令牌：克制留白、系统蓝、柔和阴影、大圆角
 
 export const colors = {
-  // 主色：iOS 系统蓝
-  primary: '#007AFF',
-  primaryDark: '#0062CC',
+  // 主色：青绿（与 icon2 一致）
+  primary: '#18B8B8',
+  primaryDark: '#0F8A8A',
+  primarySoft: '#E0F7F7', // 主色极浅底：图标盒 / 选中浅背景
 
   // 语义色
   danger: '#FF3B30',
@@ -14,11 +15,14 @@ export const colors = {
   bg: '#F2F2F7', // iOS 分组列表背景
   card: '#FFFFFF',
   separator: '#E5E5EA',
+  fill: '#FAFAFA', // 输入框 / 次级填充
 
-  // 文本
-  text: '#1C1C1E',
-  textSecondary: '#8E8E93',
-  textTertiary: '#C7C7CC',
+  // 文本（4 档灰阶，对齐 iOS label 体系）
+  text: '#1C1C1E', // 标题 / 主文本
+  textBody: '#48484A', // 正文 / 表单标签
+  textSecondary: '#8E8E93', // 次要 / meta
+  textTertiary: '#C7C7CC', // 占位符 / 弱化图标
+  onPrimary: '#FFFFFF', // 主色块 / 深色按钮上的前景
 
   // 录音手势区域
   cancel: '#FF3B30',

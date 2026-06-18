@@ -2,7 +2,8 @@
   "expo": {
     "name": "会议Todo",
     "slug": "meeting-todo",
-    "version": "1.0.20615",
+    "version": "1.0.40618",
+    "icon": "./assets/icon2.png",
     "orientation": "portrait",
     "scheme": "meeting-todo",
     "userInterfaceStyle": "automatic",
@@ -16,7 +17,8 @@
     "android": {
       "package": "com.zjan.meetingtodo",
       "adaptiveIcon": {
-        "backgroundColor": "#ffffff"
+        "foregroundImage": "./assets/icon2.png",
+        "backgroundColor": "#E0F7F7"
       },
       "permissions": [
         "RECORD_AUDIO"

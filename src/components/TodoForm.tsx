@@ -236,5 +236,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   saveBtnDisabled: { backgroundColor: colors.primary + '66' },
-  saveText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  saveText: { color: colors.onPrimary, fontSize: 16, fontWeight: '700' },
 });

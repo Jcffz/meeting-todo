@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { View, StyleSheet } from 'react-native';
+import { colors } from '../theme';
 import Animated, {
   useSharedValue,
   useAnimatedStyle,
@@ -83,6 +84,6 @@ const styles = StyleSheet.create({
     width: 4,
     height: 40,
     borderRadius: 2,
-    backgroundColor: '#4A90D9',
+    backgroundColor: colors.primary,
   },
 });

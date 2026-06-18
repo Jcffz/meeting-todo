@@ -127,7 +127,7 @@ export function VoiceTodoSheet({
                     onPress={() => onConfirm(editTitle.trim(), editDesc.trim(), editPriority)}
                     disabled={!editTitle.trim()}
                   >
-                    <Ionicons name="checkmark" size={28} color="#fff" />
+                    <Ionicons name="checkmark" size={28} color={colors.onPrimary} />
                   </TouchableOpacity>
                 </View>
               </>
@@ -199,6 +199,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  cancelBtn: { backgroundColor: '#fff', borderWidth: 2, borderColor: colors.cancel },
+  cancelBtn: { backgroundColor: colors.card, borderWidth: 2, borderColor: colors.cancel },
   confirmBtn: { backgroundColor: colors.success },
 });

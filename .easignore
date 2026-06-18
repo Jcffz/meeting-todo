@@ -1,0 +1,18 @@
+# EAS Build 上传忽略规则。
+# 存在本文件时，EAS 用它（而非 .gitignore）决定上传哪些文件。
+# 内容与 .gitignore 基本一致，但【不】排除 src/config/secrets.ts ——
+# 这样密钥不会进 GitHub（git 仍忽略它），但本地 EAS 构建能拿到它打进 APK。
+
+expo-env.d.ts
+node_modules
+dist/
+web-build/
+*.apk
+*.aab
+.expo/
+.env
+.env.*
+*.keystore
+google-services.json
+.DS_Store
+*.log

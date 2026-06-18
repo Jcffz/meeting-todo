@@ -1,139 +1,120 @@
-import { useState, useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { Audio } from 'expo-av';
 import { Waveform } from '../src/components/Waveform';
 import { useMeetingStore } from '../src/store/meetingStore';
+import { useRecordingStore } from '../src/store/recordingStore';
+import { recordingService } from '../src/services/recordingService';
 import { transcribeMeeting } from '../src/services/lfasr';
 import { generateMeetingResult, segmentsToText } from '../src/services/llm';
 import { formatDuration } from '../src/utils/format';
 import { colors, radius, shadow, spacing } from '../src/theme';
 
-// 统一录 m4a/AAC：Android 上 expo-av 录不出真 WAV/PCM，而讯飞 LFASR 接受 m4a。
-const RECORDING_OPTIONS: Audio.RecordingOptions = {
-  android: {
-    extension: '.m4a',
-    outputFormat: Audio.AndroidOutputFormat.MPEG_4,
-    audioEncoder: Audio.AndroidAudioEncoder.AAC,
-    sampleRate: 16000,
-    numberOfChannels: 1,
-    bitRate: 256000,
-  },
-  ios: {
-    extension: '.m4a',
-    outputFormat: Audio.IOSOutputFormat.MPEG4AAC,
-    audioQuality: Audio.IOSAudioQuality.MAX,
-    sampleRate: 16000,
-    numberOfChannels: 1,
-    bitRate: 256000,
-  },
-  web: { mimeType: 'audio/mp4', bitsPerSecond: 256000 },
-};
-
 export default function MeetingRecordScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ resumeDur?: string }>();
   const meetingStore = useMeetingStore();
+  const elapsed = useRecordingStore((s) => s.elapsed);
+  const storeStartedAt = useRecordingStore((s) => s.startedAt);
+  const isRecording = useRecordingStore((s) => s.isRecording);
 
   const [status, setStatus] = useState<'recording' | 'processing'>('recording');
-  const [elapsed, setElapsed] = useState(Number(params.resumeDur) || 0);
   const [processingMsg, setProcessingMsg] = useState('');
-  const recording = useRef<Audio.Recording | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // 标记：组件卸载时是否刻意停止（结束/取消）。若为 false 则让录音在后台继续。
+  const stoppingIntentionally = useRef(false);
 
-  // 进入即开始录音（下滑转会议后无缝继续）
+  // 进入页面：若 service 已有活跃录音 → 重连；否则 → 新开录音
   useEffect(() => {
-    startRecording();
+    const resumeDur = Number(params.resumeDur) || 0;
+
+    if (recordingService.isActive) {
+      // 重连：从其他页面回来，录音还在跑
+      recordingService.syncStore();
+      setStatus('recording');
+      stoppingIntentionally.current = false;
+    } else if (resumeDur > 0) {
+      // 下滑转会议：带着短语音已录时长进入
+      recordingService.start({ resumeDur }).catch((err: any) => {
+        Alert.alert('录音失败', err.message);
+        router.back();
+      });
+      setStatus('recording');
+      stoppingIntentionally.current = false;
+    } else {
+      // 新开会录音
+      recordingService.start().catch((err: any) => {
+        Alert.alert('录音失败', err.message);
+        router.back();
+      });
+      setStatus('recording');
+      stoppingIntentionally.current = false;
+    }
+
     return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-      recording.current?.stopAndUnloadAsync().catch(() => {});
+      // 页面卸载时：若未刻意停止，让录音在后台继续（不调用 stop）
+      if (!stoppingIntentionally.current && recordingService.isActive) {
+        // 不清除定时器和录音实例，后台继续跑
+      }
     };
   }, []);
 
-  const startRecording = async () => {
-    try {
-      const perm = await Audio.requestPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('权限不足', '请在设置中允许麦克风权限');
-        router.back();
-        return;
-      }
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-      const rec = new Audio.Recording();
-      await rec.prepareToRecordAsync(RECORDING_OPTIONS);
-      await rec.startAsync();
-      recording.current = rec;
-      timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
-    } catch (err: any) {
-      Alert.alert('录音失败', err.message);
-      router.back();
-    }
-  };
-
   const stopRecording = async () => {
-    if (!recording.current) return;
-    if (timerRef.current) clearInterval(timerRef.current);
+    stoppingIntentionally.current = true;
 
-    try {
-      await recording.current.stopAndUnloadAsync();
-      const uri = recording.current.getURI();
-      const totalDur = elapsed;
-      recording.current = null;
-      if (!uri) {
-        Alert.alert('错误', '无法获取录音文件');
-        router.back();
-        return;
-      }
+    const { uri, durationSec } = await recordingService.stop();
+    const totalDur = durationSec;
 
-      setStatus('processing');
-
-      // 长语音整体转写（含讲话人 + 时间）
-      setProcessingMsg('正在转写会议（含讲话人区分，可能需要数分钟）...');
-      let segments = [] as Awaited<ReturnType<typeof transcribeMeeting>>;
-      try {
-        segments = await transcribeMeeting(uri, totalDur);
-      } catch (err: any) {
-        Alert.alert('转写失败', `${err.message}\n\n会议仍会保存，可稍后在详情页处理`);
-      }
-
-      const fullText = segments.length ? segmentsToText(segments) : '';
-
-      // 纪要 + 待办提取
-      let summary = '';
-      let extractedTodos: { title: string; description: string; priority: string }[] = [];
-      if (fullText.trim()) {
-        setProcessingMsg('正在生成会议纪要...');
-        try {
-          const result = await generateMeetingResult(fullText);
-          summary = result.summary;
-          extractedTodos = result.todos;
-        } catch (err: any) {
-          Alert.alert('AI 处理失败', err.message);
-        }
-      }
-
-      setProcessingMsg('正在保存...');
-      const meeting = await meetingStore.add({
-        title: `会议 - ${new Date().toLocaleString('zh-CN', {
-          month: 'numeric',
-          day: 'numeric',
-          hour: '2-digit',
-          minute: '2-digit',
-        })}`,
-        audioUri: uri,
-        transcription: fullText,
-        segments,
-        summary,
-        extractedTodos: extractedTodos as any,
-        duration: totalDur,
-      });
-
-      router.replace(`/meeting/${meeting.id}`);
-    } catch (err: any) {
-      Alert.alert('处理失败', err.message);
+    if (!uri) {
+      Alert.alert('错误', '无法获取录音文件');
       router.back();
+      return;
     }
+
+    setStatus('processing');
+
+    // 长语音整体转写（含讲话人 + 时间）
+    setProcessingMsg('正在转写会议（含讲话人区分，可能需要数分钟）...');
+    let segments = [] as Awaited<ReturnType<typeof transcribeMeeting>>;
+    try {
+      segments = await transcribeMeeting(uri, totalDur);
+    } catch (err: any) {
+      Alert.alert('转写失败', `${err.message}\n\n会议仍会保存，可稍后在详情页处理`);
+    }
+
+    const fullText = segments.length ? segmentsToText(segments) : '';
+
+    // 纪要 + 待办提取
+    let summary = '';
+    let extractedTodos: { title: string; description: string; priority: string }[] = [];
+    if (fullText.trim()) {
+      setProcessingMsg('正在生成会议纪要...');
+      try {
+        const result = await generateMeetingResult(fullText);
+        summary = result.summary;
+        extractedTodos = result.todos;
+      } catch (err: any) {
+        Alert.alert('AI 处理失败', err.message);
+      }
+    }
+
+    setProcessingMsg('正在保存...');
+    const meeting = await meetingStore.add({
+      title: `会议 - ${new Date().toLocaleString('zh-CN', {
+        month: 'numeric',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })}`,
+      audioUri: uri,
+      transcription: fullText,
+      segments,
+      summary,
+      extractedTodos: extractedTodos as any,
+      duration: totalDur,
+    });
+
+    router.replace(`/meeting/${meeting.id}`);
   };
 
   return (
@@ -153,6 +134,7 @@ export default function MeetingRecordScreen() {
               <Ionicons name="people" size={16} color={colors.meeting} />
               <Text style={styles.badgeText}>讲话人区分已开启</Text>
             </View>
+            <Text style={styles.backgroundHint}>可返回主界面操作，录音不会中断</Text>
           </>
         ) : (
           <>
@@ -165,7 +147,7 @@ export default function MeetingRecordScreen() {
       <View style={styles.bottom}>
         {status === 'recording' ? (
           <TouchableOpacity style={styles.stopBtn} onPress={stopRecording} activeOpacity={0.85}>
-            <Ionicons name="stop" size={28} color="#fff" />
+            <Ionicons name="stop" size={28} color={colors.onPrimary} />
             <Text style={styles.stopText}>结束会议</Text>
           </TouchableOpacity>
         ) : (
@@ -192,6 +174,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   badgeText: { fontSize: 13, color: colors.meeting, fontWeight: '600' },
+  backgroundHint: { fontSize: 13, color: colors.textTertiary, textAlign: 'center', marginTop: spacing.sm },
   processingText: { fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 24 },
   bottom: { paddingHorizontal: spacing.lg, paddingBottom: 48, alignItems: 'center' },
   stopBtn: {
@@ -205,6 +188,6 @@ const styles = StyleSheet.create({
     width: '100%',
     ...shadow.float,
   },
-  stopText: { color: '#fff', fontSize: 18, fontWeight: '700' },
+  stopText: { color: colors.onPrimary, fontSize: 18, fontWeight: '700' },
   waitText: { fontSize: 15, color: colors.textSecondary },
 });

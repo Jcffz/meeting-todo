@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useTodoStore } from '../../src/store/todoStore';
@@ -128,7 +129,7 @@ export default function TodoListScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <SafeAreaView style={styles.container} edges={['top']}>
       {/* 顶部标题 + 筛选 */}
       <View style={styles.header}>
         <View style={styles.titleRow}>
@@ -157,7 +158,7 @@ export default function TodoListScreen() {
         showsVerticalScrollIndicator={false}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Ionicons name="mic-outline" size={56} color={colors.textTertiary} />
+            <Ionicons name="mic" size={80} color={colors.separator} />
             <Text style={styles.emptyText}>
               {filter === 'all'
                 ? '点击下方按钮添加待办\n长按说话，说完即成待办'
@@ -190,7 +191,7 @@ export default function TodoListScreen() {
       />
 
       <TodoForm visible={formVisible} onClose={() => setFormVisible(false)} />
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -219,7 +220,7 @@ const styles = StyleSheet.create({
   },
   filterBtnActive: { backgroundColor: colors.primary },
   filterText: { fontSize: 14, color: colors.textSecondary },
-  filterTextActive: { color: '#fff', fontWeight: '600' },
+  filterTextActive: { color: colors.onPrimary, fontWeight: '600' },
   list: { paddingHorizontal: spacing.md, paddingTop: spacing.sm, paddingBottom: 180, gap: spacing.sm },
   empty: { alignItems: 'center', paddingTop: 120, gap: spacing.md },
   emptyText: { fontSize: 16, color: colors.textSecondary, textAlign: 'center', lineHeight: 24 },

@@ -19,6 +19,9 @@ web-build/
 *.keystore
 google-services.json
 
+# 涉密配置:默认密钥 + 一键获取口令,不公开(模板见 secrets.example.ts)
+src/config/secrets.ts
+
 # 系统/编辑器
 .DS_Store
 *.log

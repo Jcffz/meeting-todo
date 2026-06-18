@@ -10,8 +10,11 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import { useMeetingStore } from '../../src/store/meetingStore';
 import { useTodoStore } from '../../src/store/todoStore';
+import { AudioPlayer } from '../../src/components/AudioPlayer';
 import { exportMeetingToWord } from '../../src/services/export';
 import { formatDate, formatDuration } from '../../src/utils/format';
 import { colors, radius, shadow, spacing, priorityColor, priorityLabel } from '../../src/theme';
@@ -31,6 +34,7 @@ export default function MeetingDetailScreen() {
   const [selectedTodos, setSelectedTodos] = useState<Set<number>>(new Set());
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (meeting?.extractedTodos.length) {
@@ -82,31 +86,87 @@ export default function MeetingDetailScreen() {
     }
   };
 
+  /** 将录音保存到用户指定的本地目录 */
+  const handleSaveAudio = async () => {
+    if (!meeting.audioUri) {
+      Alert.alert('无录音', '该会议没有原始录音文件');
+      return;
+    }
+    setSaving(true);
+    try {
+      const info = await FileSystem.getInfoAsync(meeting.audioUri);
+      if (!info.exists) {
+        Alert.alert('文件已清理', '缓存录音已过期，无法保存');
+        setSaving(false);
+        return;
+      }
+      // 先复制到 document 目录做永久副本，再分享出去
+      const name = `会议录音_${meeting.title.replace(/[\\/:*?"<>|]/g, '_')}_${Date.now()}.m4a`;
+      const permUri = FileSystem.documentDirectory + name;
+      await FileSystem.copyAsync({ from: meeting.audioUri, to: permUri });
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(permUri, {
+          mimeType: 'audio/mp4',
+          dialogTitle: '选择保存位置',
+          UTI: 'public.mpeg-4-audio',
+        });
+      } else {
+        Alert.alert('已保存', `录音已保存到 App 文档目录:\n${permUri}`);
+      }
+    } catch (err: any) {
+      Alert.alert('保存失败', err.message || '无法保存录音');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.title}>{meeting.title}</Text>
       <View style={styles.metaRow}>
         <View style={styles.metaItem}>
-          <Ionicons name="time-outline" size={14} color={colors.textSecondary} />
+          <Ionicons name="time" size={14} color={colors.textSecondary} />
           <Text style={styles.metaText}>{formatDuration(meeting.duration)}</Text>
         </View>
         <View style={styles.metaItem}>
-          <Ionicons name="calendar-outline" size={14} color={colors.textSecondary} />
+          <Ionicons name="calendar" size={14} color={colors.textSecondary} />
           <Text style={styles.metaText}>{formatDate(meeting.createdAt)}</Text>
         </View>
       </View>
 
-      {/* 导出 Word */}
-      <TouchableOpacity style={styles.exportBtn} onPress={handleExport} disabled={exporting}>
-        {exporting ? (
-          <ActivityIndicator size="small" color={colors.primary} />
-        ) : (
-          <>
-            <Ionicons name="document-text-outline" size={18} color={colors.primary} />
-            <Text style={styles.exportText}>导出为 Word</Text>
-          </>
-        )}
-      </TouchableOpacity>
+      {/* 录音回放 */}
+      {meeting.audioUri ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>原始录音</Text>
+          <AudioPlayer uri={meeting.audioUri} durationHint={meeting.duration} />
+        </View>
+      ) : null}
+
+      {/* 操作按钮行 */}
+      <View style={styles.actionRow}>
+        <TouchableOpacity style={styles.exportBtn} onPress={handleExport} disabled={exporting}>
+          {exporting ? (
+            <ActivityIndicator size="small" color={colors.primary} />
+          ) : (
+            <>
+              <Ionicons name="document-text" size={18} color={colors.primary} />
+              <Text style={styles.exportText}>导出 Word</Text>
+            </>
+          )}
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.saveBtn} onPress={handleSaveAudio} disabled={saving}>
+          {saving ? (
+            <ActivityIndicator size="small" color={colors.onPrimary} />
+          ) : (
+            <>
+              <Ionicons name="save" size={18} color={colors.onPrimary} />
+              <Text style={styles.saveText}>保存录音</Text>
+            </>
+          )}
+        </TouchableOpacity>
+      </View>
 
       {/* 会议纪要 */}
       {meeting.summary ? (
@@ -152,7 +212,7 @@ export default function MeetingDetailScreen() {
               onPress={() => toggleTodo(i)}
             >
               <View style={[styles.checkCircle, selectedTodos.has(i) && styles.checkCircleSelected]}>
-                {selectedTodos.has(i) && <Ionicons name="checkmark" size={14} color="#fff" />}
+                {selectedTodos.has(i) && <Ionicons name="checkmark" size={14} color={colors.onPrimary} />}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={[styles.todoTitle, !selectedTodos.has(i) && styles.todoTitleDimmed]}>
@@ -174,10 +234,10 @@ export default function MeetingDetailScreen() {
             disabled={importing || selectedTodos.size === 0}
           >
             {importing ? (
-              <ActivityIndicator size="small" color="#fff" />
+              <ActivityIndicator size="small" color={colors.onPrimary} />
             ) : (
               <>
-                <Ionicons name="download-outline" size={20} color="#fff" />
+                <Ionicons name="download-outline" size={20} color={colors.onPrimary} />
                 <Text style={styles.importText}>导入 {selectedTodos.size} 项到待办</Text>
               </>
             )}
@@ -188,7 +248,7 @@ export default function MeetingDetailScreen() {
       {!meeting.transcription && !meeting.summary && meeting.extractedTodos.length === 0 && (
         <View style={styles.section}>
           <View style={styles.emptyResult}>
-            <Ionicons name="alert-circle-outline" size={48} color={colors.textTertiary} />
+            <Ionicons name="alert-circle" size={64} color={colors.separator} />
             <Text style={styles.emptyResultText}>
               该会议尚未生成内容{'\n'}可能是转写未完成或失败
             </Text>
@@ -202,12 +262,15 @@ export default function MeetingDetailScreen() {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   container: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: spacing.lg, paddingBottom: 40, gap: spacing.md },
+  content: { padding: spacing.lg, paddingBottom: 40, gap: spacing.lg },
   title: { fontSize: 22, fontWeight: '700', color: colors.text },
   metaRow: { flexDirection: 'row', gap: spacing.md, marginTop: -spacing.sm },
   metaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { fontSize: 13, color: colors.textSecondary },
+  // 操作按钮行
+  actionRow: { flexDirection: 'row', gap: spacing.sm },
   exportBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -218,7 +281,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingVertical: 12,
   },
-  exportText: { color: colors.primary, fontSize: 15, fontWeight: '700' },
+  exportText: { color: colors.primary, fontSize: 14, fontWeight: '700' },
+  saveBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.success,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+  },
+  saveText: { color: colors.onPrimary, fontSize: 14, fontWeight: '700' },
+  // 内容区块
   section: { backgroundColor: colors.card, borderRadius: radius.lg, padding: spacing.md, gap: spacing.md, ...shadow.card },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: colors.text },
   bodyText: { fontSize: 15, color: colors.text, lineHeight: 24 },
@@ -255,7 +330,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   importBtnDisabled: { opacity: 0.5 },
-  importText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  importText: { color: colors.onPrimary, fontSize: 15, fontWeight: '700' },
   emptyResult: { alignItems: 'center', paddingVertical: spacing.xl, gap: spacing.md },
   emptyResultText: { fontSize: 14, color: colors.textSecondary, textAlign: 'center', lineHeight: 20 },
 });

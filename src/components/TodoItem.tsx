@@ -12,10 +12,6 @@ const SOURCE_LABEL: Record<string, string> = {
   meeting: '会议',
 };
 
-// 编辑侧滑过此距离（松手）即弹出编辑卡片。须小于按钮宽度(80)，否则 overshoot 关闭时永远到不了
-// 编辑侧滑过此距离（松手）即弹出编辑卡片。开了 overshootLeft 跟手不限位，阈值可放大
-const EDIT_OPEN_THRESHOLD = 130;
-
 export function TodoItem({ todo }: { todo: Todo }) {
   const { toggle, remove } = useTodoStore();
   const [editing, setEditing] = useState(false);
@@ -73,7 +69,7 @@ export function TodoItem({ todo }: { todo: Todo }) {
         }}
       >
         <Animated.View style={{ transform: [{ scale }], alignItems: 'center' }}>
-          <Ionicons name="trash-outline" size={22} color="#fff" />
+          <Ionicons name="trash" size={22} color={colors.onPrimary} />
           <Text style={styles.actionText}>删除</Text>
         </Animated.View>
       </TouchableOpacity>
@@ -86,13 +82,9 @@ export function TodoItem({ todo }: { todo: Todo }) {
         ref={swipeRef}
         renderLeftActions={renderLeftActions}
         renderRightActions={renderRightActions}
-        leftThreshold={EDIT_OPEN_THRESHOLD}
-        rightThreshold={40}
-        overshootLeft={true}
-        overshootFriction={1}
+        overshootLeft={false}
         overshootRight={false}
         onSwipeableWillOpen={(direction) => {
-          // 编辑侧滑到底（越过阈值）即直接弹出编辑卡片
           if (direction === 'left') openEdit();
         }}
         containerStyle={styles.swipeContainer}
@@ -103,7 +95,7 @@ export function TodoItem({ todo }: { todo: Todo }) {
             onPress={() => toggle(todo.id)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            {todo.completed && <Ionicons name="checkmark" size={15} color="#fff" />}
+            {todo.completed && <Ionicons name="checkmark" size={15} color={colors.onPrimary} />}
           </TouchableOpacity>
 
           <View style={styles.content}>
@@ -115,20 +107,20 @@ export function TodoItem({ todo }: { todo: Todo }) {
                 {todo.description}
               </Text>
             ) : null}
-            <View style={styles.meta}>
-              <View style={[styles.priorityDot, { backgroundColor: priorityColor[todo.priority] }]} />
-              {todo.source && SOURCE_LABEL[todo.source] ? (
-                <View style={styles.pill}>
-                  <Ionicons
-                    name={todo.source === 'meeting' ? 'people' : 'mic'}
-                    size={11}
-                    color={colors.textSecondary}
-                  />
-                  <Text style={styles.sourceText}>{SOURCE_LABEL[todo.source]}</Text>
-                </View>
-              ) : null}
-            </View>
+            {todo.source && SOURCE_LABEL[todo.source] ? (
+              <View style={styles.pill}>
+                <Ionicons
+                  name={todo.source === 'meeting' ? 'people' : 'mic'}
+                  size={11}
+                  color={colors.textSecondary}
+                />
+                <Text style={styles.sourceText}>{SOURCE_LABEL[todo.source]}</Text>
+              </View>
+            ) : null}
           </View>
+
+          {/* 优先级圆点 — 卡片右侧居中 */}
+          <View style={[styles.priorityDot, { backgroundColor: priorityColor[todo.priority] }]} />
         </View>
       </Swipeable>
 
@@ -145,7 +137,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     padding: spacing.md,
     borderRadius: radius.md,
-    gap: spacing.md,
+    gap: spacing.sm,
     ...shadow.card,
   },
   cardDone: { opacity: 0.5 },
@@ -164,8 +156,6 @@ const styles = StyleSheet.create({
   title: { fontSize: 16, fontWeight: '600', color: colors.text, lineHeight: 22 },
   titleDone: { textDecorationLine: 'line-through', color: colors.textSecondary },
   desc: { fontSize: 13, color: colors.textSecondary, marginTop: 3, lineHeight: 18 },
-  meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginTop: spacing.sm },
-  priorityDot: { width: 8, height: 8, borderRadius: 4 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -174,13 +164,15 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: radius.sm,
     backgroundColor: colors.bg,
+    alignSelf: 'flex-start',
+    marginTop: spacing.sm,
   },
   sourceText: { fontSize: 11, color: colors.textSecondary },
+  priorityDot: { width: 10, height: 10, borderRadius: 5, alignSelf: 'center' },
   action: {
     justifyContent: 'center',
     alignItems: 'center',
     width: 96,
-    paddingLeft: spacing.md,
   },
   // 编辑：整片侧滑区垫满页面底色，文字靠屏幕左缘，一开始右滑就能看到；拖再远也是同色不露杂色
   leftActionWrap: {
@@ -196,6 +188,6 @@ const styles = StyleSheet.create({
     marginLeft: spacing.sm,
     borderRadius: radius.md,
   },
-  actionText: { color: '#fff', fontSize: 12, fontWeight: '600', marginTop: 4 },
-  editText: { color: '#48484A', fontSize: 12, fontWeight: '600', marginTop: 4 },
+  actionText: { color: colors.onPrimary, fontSize: 12, fontWeight: '600', marginTop: 4 },
+  editText: { color: colors.textBody, fontSize: 12, fontWeight: '600', marginTop: 4 },
 });
